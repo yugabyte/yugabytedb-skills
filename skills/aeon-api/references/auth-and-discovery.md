@@ -79,7 +79,9 @@ CLUSTER_ID=$(curl -sS --fail-with-body -H "Authorization: Bearer $AEON_API_KEY" 
 ```
 
 ```python
-clusters = get(f"/accounts/{account_id}/projects/{project_id}/clusters", name="orders-prod")["data"]
+# ?name= is not an exact match (orders-prod also finds orders-prod-dr), so keep exact names only
+clusters = [c for c in get(f"/accounts/{account_id}/projects/{project_id}/clusters", name="orders-prod")["data"]
+            if c["spec"]["name"] == "orders-prod"]
 if not clusters:
     raise SystemExit("no cluster named orders-prod")
 cluster_id = clusters[0]["info"]["id"]   # .spec.name, .info.state, .info.software_version

@@ -129,8 +129,16 @@ succeed before changing the cluster's access again (a second PUT while it runs f
 curl -sS --fail-with-body "${AUTH[@]}" "$P/allow-lists" \
   | jq '.data[] | {id: .info.id, name: .spec.name, cidrs: .spec.allow_list, clusters: .info.cluster_ids}'
 
-# Create one (name, description and allow_list are all required)
-AL_ID=$(curl -sS --fail-with-body -X POST "${AUTH[@]}" "$P/allow-lists" -d '{
+# Reuse the list if the name exists (names are unique in a project), else create it
+# (name, description and allow_list are all required). Follows continuation_token across pages.
+AL_ID=""; TOKEN=""
+while :; do
+  PAGE=$(curl -sS --fail-with-body "${AUTH[@]}" "$P/allow-lists${TOKEN:+?continuation_token=$TOKEN}")
+  AL_ID=$(jq -r '[.data[] | select(.spec.name == "office-vpn")][0].info.id // empty' <<<"$PAGE")
+  TOKEN=$(jq -r '._metadata.continuation_token // empty' <<<"$PAGE")
+  [ -n "$AL_ID" ] || [ -z "$TOKEN" ] && break
+done
+[ -n "$AL_ID" ] || AL_ID=$(curl -sS --fail-with-body -X POST "${AUTH[@]}" "$P/allow-lists" -d '{
   "name": "office-vpn", "description": "Corporate VPN egress", "allow_list": ["203.0.113.0/24"]
 }' | jq -r '.data.info.id')
 
@@ -172,13 +180,14 @@ curl -sS --fail-with-body -X PUT "${AUTH[@]}" "$P/clusters/$CLUSTER_ID/allow-lis
 USED=$(curl -sS --fail-with-body "${AUTH[@]}" "$P/allow-lists/$AL_ID" | jq '.data.info.cluster_ids | length')
 [ "$USED" -eq 0 ] || { echo "still assigned to $USED cluster(s)" >&2; exit 1; }
 curl -sS --fail-with-body -X DELETE "${AUTH[@]}" "$P/allow-lists/$AL_ID" >/dev/null
-curl -sS "${AUTH[@]}" "$P/allow-lists" | jq -e --arg id "$AL_ID" 'any(.data[]; .info.id == $id) | not' >/dev/null \
-  || { echo "allow list $AL_ID still exists" >&2; exit 1; }
+# An unknown allow-list ID answers 400 (not 404); a 200 means the list is still there
+CODE=$(curl -sS -o /dev/null -w '%{http_code}' "${AUTH[@]}" "$P/allow-lists/$AL_ID")
+[ "$CODE" = 400 ] || { echo "allow list $AL_ID still exists (GET answered $CODE)" >&2; exit 1; }
 ```
 
 - Names are unique in a project: creating a list whose name exists fails with `400 A Network
-  Allow List with this name already exists`. Look the name (or the CIDR) up first and reuse the
-  list, so re-runs are idempotent.
+  Allow List with this name already exists`, which is why the recipe looks the name up first
+  and reuses the list, so re-runs are idempotent.
 - Deleting a list that is still assigned answers `200` but leaves the list in place, which is
   why the recipe checks `info.cluster_ids` first and confirms with a GET afterwards.
 
@@ -276,7 +285,9 @@ SELECT 'CREATE ROLE reporting LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHER
 \gexec
 ALTER ROLE reporting WITH LOGIN PASSWORD :'pw';
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO reporting;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO reporting;
+-- Default privileges apply to tables later created by the role named in FOR ROLE (without it,
+-- only the role running this, admin). Name the role that owns the application's tables.
+ALTER DEFAULT PRIVILEGES FOR ROLE app_owner IN SCHEMA public GRANT SELECT ON TABLES TO reporting;
 ```
 
 Aeon has no superuser for you to grant; the admin user does not own the `yugabyte` database or
