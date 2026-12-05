@@ -155,8 +155,8 @@ providers = yba_request(**yba, endpoint=f"/api/v1/customers/{yba['customer_id']}
 backup = yba_request(
     **yba,
     method="POST",
-    endpoint=f"/api/v1/customers/{yba['customer_id']}/tables/backup",
-    payload={"universeUUID": universes[0]["universeUUID"], "keyspace": "yugabyte",
+    endpoint=f"/api/v1/customers/{yba['customer_id']}/backups",
+    payload={"universeUUID": universes[0]["universeUUID"], "keyspaceTableList": [{"keyspace": "yugabyte"}],
              "backupType": "PGSQL_TABLE_TYPE", "storageConfigUUID": "<storage-uuid>"},
     wait=True,
 )

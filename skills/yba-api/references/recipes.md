@@ -582,37 +582,126 @@ curl -sk -X PUT \
 
 ## Backups and restores
 
+A backup taken with YB Controller (YBC) has `category` `YB_CONTROLLER`, and only a universe with YBC takes
+incremental backups.
+
+### Take a backup
+
 ```python
-# Take a backup
-task = yba_request(**yba, method="POST",
-    endpoint=f"/api/v1/customers/{cid}/tables/backup",
+# Full backup of one YSQL database (YCQL: backupType YQL_TABLE_TYPE and the keyspace name)
+payload = {
+    "universeUUID": universe_uuid,
+    "storageConfigUUID": storage_uuid,
+    "backupType": "PGSQL_TABLE_TYPE",
+    "keyspaceTableList": [{"keyspace": "yugabyte"}],
+    "timeBeforeDelete": 0,                  # milliseconds, and 0 keeps the backup until it is deleted
+}
+resp = yba_request(**yba, method="POST", endpoint=f"/api/v1/customers/{cid}/backups", payload=payload)
+# resp is {"taskUUID": ..., "resourceUUID": ...}: poll the task as in "Async tasks" below, then list
+# the backups it created
+backups = yba_request(**yba,
+    endpoint=f"/api/v1/customers/{cid}/universes/{universe_uuid}/backups/tasks/{resp['taskUUID']}")
+full_uuid = backups[0]["backupUUID"]
+
+# Incremental backup on top of that full backup: the same payload plus baseBackupUUID
+yba_request(**yba, method="POST", endpoint=f"/api/v1/customers/{cid}/backups",
+    payload={**payload, "baseBackupUUID": full_uuid}, wait=True)
+```
+
+`POST /customers/{cid}/create_backup_schedule` takes the same fields plus `schedulingFrequency` (milliseconds) or
+`cronExpression`, and `incrementalBackupFrequency` for scheduled incremental backups.
+
+### List backups and their increments
+
+```python
+# Full backups, newest first. All six top-level fields are required, and filter can be {}.
+page = yba_request(**yba, method="POST",
+    endpoint=f"/api/v1/customers/{cid}/backups/page",
     payload={
-        "universeUUID": universe_uuid,
-        "keyspace": "yugabyte",
-        "backupType": "PGSQL_TABLE_TYPE",   # or YQL_TABLE_TYPE for YCQL
-        "storageConfigUUID": storage_uuid,
-        "timeBeforeDelete": 0,              # 0 = no auto-expiry
-    },
-    wait=True)
+        "filter": {"universeUUIDList": [universe_uuid]},   # also states, keyspaceList, backupUUIDList, ...
+        "sortBy": "createTime", "direction": "DESC",
+        "offset": 0, "limit": 10, "needTotalCount": True,
+    })
+for b in page["entities"]:
+    info = b["commonBackupInfo"]
+    print(info["backupUUID"], b["category"], info["state"], b["hasIncrementalBackups"],
+          [(k["keyspace"], k["defaultLocation"]) for k in info["responseList"]])
 
-# Schedule recurring backups
-yba_request(**yba, method="POST",
-    endpoint=f"/api/v1/customers/{cid}/create_backup_schedule",
-    payload={...})
+# The chain of one full backup: the full backup and each increment, newest first
+chain = yba_request(**yba, endpoint=f"/api/v1/customers/{cid}/backups/{full_uuid}/list_increments")
+```
 
-# List backups
-yba_request(**yba, endpoint=f"/api/v1/customers/{cid}/backups")
+- `/backups/page` returns only full backups (`backupUUID` = `baseBackupUUID`). An incremental backup appears under
+  its full backup: `hasIncrementalBackups`, `lastIncrementalBackupTime` and `lastBackupState` describe the chain,
+  and `GET /backups/{full_uuid}/list_increments` lists each entry with its own `commonBackupInfo` fields.
+- `commonBackupInfo.responseList[]` has one entry per keyspace, with `keyspace` and `defaultLocation`, the storage
+  location a restore needs. It is a set, so match entries by `keyspace`, not by position.
+- `GET /backups/{uuid}` returns the stored backup object (`backupInfo`), not `commonBackupInfo`. Take restore
+  locations from `/backups/page` or `list_increments`.
+- `GET /customers/{cid}/backups` is not a route. The legacy per-universe list is
+  `GET /customers/{cid}/universes/{uuid}/backups`.
 
-# Restore
+### Restore
+
+Send restores to `POST /customers/{cid}/restore` with `RestoreBackupParams`. The legacy
+`POST /customers/{cid}/universes/{uuid}/backups/restore` (deprecated) takes `BackupTableParams` and
+refuses a YBC backup's request body with "Storage Location is required".
+
+```python
+entry = chain[0]                  # the backup or increment to restore, from list_increments or /backups/page
+info = entry if "responseList" in entry else entry["commonBackupInfo"]
+
+# Optional preflight: says whether the restore needs a KMS config, and the backup's category
+pre = yba_request(**yba, method="POST", endpoint=f"/api/v1/customers/{cid}/restore/preflight",
+    payload={"universeUUID": target_uuid, "backupUUID": info["backupUUID"]})
+
 task = yba_request(**yba, method="POST",
-    endpoint=f"/api/v1/customers/{cid}/universes/{target_uuid}/backups/restore",
+    endpoint=f"/api/v1/customers/{cid}/restore",
     payload={
         "actionType": "RESTORE",
-        "storageConfigUUID": storage_uuid,
-        "backupStorageInfoList": [...],
+        "customerUUID": cid,
+        "universeUUID": target_uuid,
+        "storageConfigUUID": info["storageConfigUUID"],
+        "category": pre["backupCategory"],          # YB_CONTROLLER for a YBC backup
+        "kmsConfigUUID": info["kmsConfigUUID"],     # needed when pre["hasKMSHistory"], else omit it
+        "backupStorageInfoList": [
+            {
+                "backupType": "PGSQL_TABLE_TYPE",   # the backup's type: YQL_TABLE_TYPE for YCQL
+                "keyspace": k["keyspace"],          # the name to restore as, which must not exist yet
+                "storageLocation": k["defaultLocation"],
+                "sse": info["sse"],
+            }
+            for k in info["responseList"]
+        ],
     },
     wait=True)
 ```
+
+- `category` defaults to `YB_BACKUP_SCRIPT`, and the restore task picks the YBC restore steps only when it is
+  `YB_CONTROLLER`. Pass the backup's `category` (from `/backups/page`) or the preflight's `backupCategory`.
+- A backup of a universe with encryption at rest needs `kmsConfigUUID`. Without it the restore fails its preflight
+  with "The backup has KMS history but no KMS config povided during restore" (YBA's spelling).
+- A YSQL restore into a database that already exists fails with "Restore attempting overwrite on YSQL keyspace".
+  Restore under a new `keyspace` name, or drop the database first.
+- To restore selected tables, set `tableNameList` and `selectiveTableRestore` in each `backupStorageInfoList`
+  entry. `GET /customers/{cid}/backups/{uuid}/restorable_keyspace_tables` lists the tables a backup holds, and
+  `POST /customers/{cid}/restore/validate_restorable_keyspace_tables` checks a selection before the restore.
+- `POST /customers/{cid}/restore/page` lists restores. It takes the same paging fields as `/backups/page`.
+
+### Delete backups
+
+```python
+# Current form: one task per backup
+yba_request(**yba, method="POST", endpoint=f"/api/v1/customers/{cid}/backups/delete",
+    payload={"deleteBackupInfos": [{"backupUUID": full_uuid}]})   # storageConfigUUID per entry is optional
+
+# Deprecated but still routed: a JSON body on DELETE
+yba_request(**yba, method="DELETE", endpoint=f"/api/v1/customers/{cid}/backups",
+    payload={"backupUUID": [full_uuid]})
+```
+
+Delete the full backup to delete its chain. `POST /backups/delete` skips a completed incremental backup on its own,
+and skips any backup that is still in progress. Both forms return a task per backup they accept.
 
 ## Async tasks — polling, listing, aborting
 
