@@ -246,10 +246,10 @@ $universes = Invoke-YbaRequest @Yba -Endpoint "/api/v1/customers/$($Yba.Customer
 
 # 4. Write + wait for the task
 $task = Invoke-YbaRequest @Yba -Method Post -Wait `
-    -Endpoint "/api/v1/customers/$($Yba.CustomerId)/tables/backup" `
+    -Endpoint "/api/v1/customers/$($Yba.CustomerId)/backups" `
     -Data @{
         universeUUID      = $universes[0].universeUUID
-        keyspace          = 'yugabyte'
+        keyspaceTableList = @(@{ keyspace = 'yugabyte' })
         backupType        = 'PGSQL_TABLE_TYPE'
         storageConfigUUID = '<storage-uuid>'
     }
