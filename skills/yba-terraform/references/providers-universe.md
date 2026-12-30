@@ -179,7 +179,7 @@ resource "yba_azure_provider" "azure" {
 
 ### On-prem / VM — `yba_onprem_provider` (+ `yba_onprem_node_instance`)
 
-> **v1.0.0 has known on-prem issues.** If you already manage on-prem with the provider, pin `version = "~> 0.1"`. Otherwise register nodes with the standalone `yba_onprem_node_instance` rather than inline `node_instances {}`.
+> **`yba_onprem_provider` has known issues**, listed on [its registry page](https://registry.terraform.io/providers/yugabyte/yba/latest/docs/resources/onprem_provider). If you already manage on-prem with a 0.1.x provider, stay on that line: pin `version = "~> 0.1"`. Otherwise register nodes with the standalone `yba_onprem_node_instance` rather than inline `node_instances {}`.
 
 ```hcl
 resource "yba_onprem_provider" "onprem" {
