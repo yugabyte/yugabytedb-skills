@@ -9,7 +9,7 @@ This skill generates correct Terraform for the **`yugabyte/yba`** provider — t
 
 - **Registry:** <https://registry.terraform.io/providers/yugabyte/yba/latest/docs>
 - **Source:** <https://github.com/yugabyte/terraform-provider-yba> (branch `main`)
-- **Current version:** `1.0.0` (Early Access). Requires YBA stable `>= 2024.2.0.0` or preview `>= 2.23.1.0`. **Kubernetes universes are not supported by this provider** — for those use the `yb-k8s-operator` skill.
+- **Current version:** latest, from the registry. Requires YBA stable `>= 2024.2.0.0` or preview `>= 2.23.1.0`. **Kubernetes universes are not supported by this provider** — for those use the `yb-k8s-operator` skill.
 
 It is **not** about:
 - The **YBA REST API** directly — use the `yba-api` skill (this provider calls that API for you).
@@ -86,7 +86,7 @@ There is **no `api_key` provider argument** — `YBA_API_KEY` is only an env-var
 | Install YBA on a VM | `yba_installer` | SSH-based; unauthenticated provider. |
 | Register first customer | `yba_customer_resource` | Outputs `api_token`, `cuuid`. `destroy` is a no-op. |
 | Cloud provider | `yba_aws_provider`, `yba_gcp_provider`, `yba_azure_provider` | **Prefer these.** `yba_cloud_provider` is deprecated (removed in v2.0.0). |
-| On-prem / VM provider | `yba_onprem_provider` + `yba_onprem_node_instance` | v1.0.0 has known on-prem issues — see reference file. |
+| On-prem / VM provider | `yba_onprem_provider` + `yba_onprem_node_instance` | On-prem support in the 1.x provider has known issues. If you already manage on-prem with a 0.1.x provider, keep `version = "~> 0.1"` — see reference file. |
 | Backup storage | `yba_s3_storage_config`, `yba_gcs_storage_config`, `yba_azure_storage_config`, `yba_nfs_storage_config` | `yba_storage_config_resource` is deprecated. |
 | Universe | `yba_universe` | References provider via `provider`, `region_list`, plus `yba_provider_key` + `yba_release_version` data sources. |
 | Backups | `yba_backup` (on-demand), `yba_backup_schedule` (cron/frequency) | `yba_backups` is deprecated → use `yba_backup_schedule`. |
