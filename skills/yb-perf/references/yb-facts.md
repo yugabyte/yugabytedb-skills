@@ -14,7 +14,7 @@ often get wrong. "(live)" = re-checked on a 2025.2.1 RF3 cluster; "(docs)" = Yug
 - `yb_enable_pg_stat_statements_rpc_stats` gates `docdb_rows_scanned` / `_returned`, `docdb_read_rpcs` / `_write_rpcs`, `docdb_read_operations` / `_write_operations`, `docdb_wait_time` (DocDB waits) and `catalog_wait_time` (catalog reads); off by default on 2025.2.1 (live).
 - It is a runtime GUC, not a GFlag: `ALTER DATABASE|ROLE ... SET`, no restart, self-service on Aeon. It reaches only **new** sessions on that database / role: a long-lived pool keeps the old value until its connections reconnect, so recycle the pool and let the workload run before reading pgss -- columns still empty after the change are not data.
 - `yb_enable_pg_stat_statements_docdb_metrics` gates `docdb_seeks` / `_nexts` / `_prevs`, `docdb_read_time` / `_write_time`, `docdb_obsolete_rows_scanned`; neither the GUC nor the columns exist on 2025.2.1 (live).
-- Both GUCs default on from v2025.2.5.0 / v2026.1.1.0.
+- Both GUCs default on from v2025.2.5. In 2026.1, `yb_enable_pg_stat_statements_rpc_stats` is on from v2026.1.0.0 and `yb_enable_pg_stat_statements_docdb_metrics` from v2026.1.1.0.
 - Your own diagnostic statements land in pgss too; exclude them before ranking.
 - A `pg_type` / `pg_attribute` query with very high `calls` is the driver's type load on each new connection: a pooling problem, not an N+1.
 
