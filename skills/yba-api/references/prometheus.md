@@ -80,7 +80,7 @@ PromQL filters reference labels that map to YBA concepts. Pull them from the YBA
 | PromQL label | Where it comes from |
 |---|---|
 | `node_prefix` | `GET /api/v1/customers/{cid}/universes/{uni}` → `universeDetails.nodePrefix`. Looks like `yb-<env>-<universe-name>-<n>` (cloud) or `yb-<id>-<region>-<az>-<...>` (k8s). |
-| `pod_name=~...` (k8s) | `universeDetails.nodeDetailsSet[].cloudInfo.kubernetesPodName` from the same response, joined with `\|`. Do not use `nodeName`: it is the pod name without its Helm release, and with the zone added on a multi-zone provider (`yb-tserver-0_<az>`), so it matches no `pod_name`. If `kubernetesPodName` is blank, use the first part of `cloudInfo.private_ip`, as YBA does. |
+| `pod_name=~...` (k8s) | `universeDetails.nodeDetailsSet[].cloudInfo.kubernetesPodName` from the same response, joined with `\|`. Do not use `nodeName`: it is the pod name without its Helm release, and with the zone added on a multi-zone provider (`yb-tserver-0_<az>`), so it usually matches no `pod_name` (it is the same only with the old naming style on a single-zone provider). If `kubernetesPodName` is blank, use the first part of `cloudInfo.private_ip`, as YBA does. |
 | `namespace=~...` (k8s) | `universeDetails.nodeDetailsSet[].cloudInfo.kubernetesNamespace` (deduplicated, joined with `\|`). |
 | `service_type` | Component being scraped: `SQLProcessor` (YSQL/YCQL), `TabletServerService` (read/write paths), `ConsensusService`, `RaftServer`, etc. |
 | `server_type` | `yb_cqlserver`, `yb_ysqlserver`, `yb_tserver`, `yb_master`. |
