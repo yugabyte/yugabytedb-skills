@@ -78,7 +78,7 @@ if has "node_cpu_seconds_total{${HS:+$HS,}mode=\"idle\"}"; then
 elif has "container_cpu_usage_seconds_total{${PS:+$PS,}container=\"yb-tserver\"}"; then
   show "M3b. tserver container CPU cores (cAdvisor, Kubernetes)" "sum by (pod) (rate(container_cpu_usage_seconds_total{${PS:+$PS,}container=\"yb-tserver\"}[2m]))"
 elif has "container_cpu_usage{${PS:+$PS,}container_name=\"yb-tserver\"}"; then
-  show "M3b. tserver container CPU cores (YBA Kubernetes recording)" "sum by (pod_name) (container_cpu_usage{${PS:+$PS,}container_name=\"yb-tserver\"})"
+  show "M3b. tserver container CPU, fraction of the CPU request, not of the limit (YBA Kubernetes recording; 1 = the whole request)" "sum by (pod_name) (container_cpu_usage{${PS:+$PS,}container_name=\"yb-tserver\"})"
 elif has "podman_container_cpu_seconds_total"; then
   show "M3b. container CPU cores (podman exporter)" 'rate(podman_container_cpu_seconds_total[2m]) * on (id) group_left(name) podman_container_info{name=~".*(yugabyte|tserver).*"}'
 else
@@ -91,7 +91,7 @@ if has "container_spec_cpu_quota{${PS:+$PS,}container=\"yb-tserver\"}"; then
 elif has "node_cpu_seconds_total{${HS:+$HS,}mode=\"idle\"}"; then
   show "M3c. host CPU count" "count by ($HL) (node_cpu_seconds_total{${HS:+$HS,}mode=\"idle\"})"
 else
-  echo "   M3c. CPU limit not exported here: compare a slow node's usage with its container / VM size before ruling CPU out."
+  echo "   M3c. CPU limit not exported here: compare a slow node's M3a (1000 = one core) with its container / VM size before ruling CPU out."
 fi
 
 show "M4. WAL log_sync mean latency (us)" "$(mean_lat log_sync_latency "$TS")"

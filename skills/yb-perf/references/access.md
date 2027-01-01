@@ -2,20 +2,21 @@
 
 ## YBA-managed Kubernetes universe
 
-Tserver pods are `<node>-yb-tserver-<N>` (label `app.kubernetes.io/name=yb-tserver`); the namespace is
+Tserver pods are `<helm-release>-yb-tserver-<N>` (label `app.kubernetes.io/name=yb-tserver`), or `yb-tserver-<N>`
+(label `app=yb-tserver`) in universes with the old Helm naming style; the namespace is
 `universeDetails.nodeDetailsSet[].cloudInfo.kubernetesNamespace` in the YBA universe API. `ysqlsh` in a pod
 reaches the local node without `-h`. Add `--context <ctx>` if the universe is not in the current context.
 
 ```bash
 # run from the yb-perf skill directory (scripts/ is relative to it)
 kubectl --context <ctx> get pods -A | grep yb-tserver          # find namespace and pods
-kubectl --context <ctx> exec -i -n <ns> <node>-yb-tserver-0 -c yb-tserver -- \
+kubectl --context <ctx> exec -i -n <ns> <pod> -c yb-tserver -- \
   ysqlsh -U <user> -d <db> -f - < scripts/must-check.sql
-kubectl --context <ctx> port-forward -n <ns> <node>-yb-tserver-0 5433:5433   # or use local tools
+kubectl --context <ctx> port-forward -n <ns> <pod> 5433:5433   # or use local tools
 scripts/all-nodes.sh --kube <ns> --context <ctx> -f scripts/must-check.sql  # every pod
 ```
 
-Each pod is one node: per-node views (pgss, `pg_stat_activity`, `pg_locks`, ASH) show only its share.
+Each pod is one node: per-node views (pgss, `pg_stat_activity`, ASH) show only its share. `pg_locks` shows the whole cluster from any pod.
 
 ## YugabyteDB Aeon
 
@@ -23,11 +24,11 @@ GFlags are not self-service on Aeon: they need a support ticket (usually a resta
 
 | Self-service (SQL) | Support ticket (GFlag) | Not available |
 |---|---|---|
-| `pg_stat_statements`, `pg_stat_activity`, `pg_locks` (other sessions need `pg_monitor`) | Enable ASH if the relation is missing: `ysql_yb_enable_ash` | TServer / master log files (ask support for extracts) |
+| `pg_stat_statements`, `pg_stat_activity`, `pg_locks` (other sessions need `pg_monitor`) | Enable ASH if a query on it fails with `ysql_yb_enable_ash gflag must be enabled` | TServer / master log files (ask support for extracts) |
 | `EXPLAIN (ANALYZE, DIST)`, manual `ANALYZE` | `yb_query_diagnostics`: `ysql_yb_enable_query_diagnostics` (2025.2+) | Full Prometheus surface: the public API's cluster-metrics endpoint is a small curated set; configure metrics export instead |
-| GUCs incl. `yb_enable_pg_stat_statements_rpc_stats` via `ALTER DATABASE ... SET` (new sessions only: pooled connections must reconnect) | Query Plan Management: `yb_pg_stat_plans_track` (later than 2025.2.1; check `SHOW`) | |
+| GUCs incl. `yb_enable_pg_stat_statements_rpc_stats` via `ALTER DATABASE ... SET` (new sessions only: pooled connections must reconnect) | Query Plan Management: `yb_pg_stat_plans_track` (from 2025.2.3; on by default from 2026.1) | |
 | ASH, if `SELECT count(*) FROM yb_active_session_history` works | Slow-statement logging, `auto_explain` (logs are not user-visible) | |
-| Console: Slow Queries, Insights (Performance Advisor: cluster > Performance > Insights, unverified), Metrics, Connection Pooling (default 10 client connections per server connection, docs) | Connection limits, ASH sampling interval, any other GFlag | |
+| Console: Slow Queries, Performance Advisor tab (anomalies) and Monitoring > Optimize > Scan (docs), Metrics, Connection Pooling (default 10 client connections per server connection, docs) | Connection limits, ASH sampling interval, any other GFlag | |
 
 ## Paste mode (no live access)
 

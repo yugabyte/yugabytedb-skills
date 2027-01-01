@@ -32,7 +32,7 @@ four current models getting wrong or unsure; facts most models already know are 
   p99/p50, node count, never-analysed tables, unindexed foreign keys, abnormal terminations.
 - `yb-perf/scripts/ash.sql` -- Active Session History wait breakdown, top queries, hot tablets, zone split.
 - `yb-perf/scripts/all-nodes.sh` -- runs either SQL file on every node, since `pg_stat_statements`,
-  `pg_stat_activity`, `pg_locks` and ASH are per node.
+  `pg_stat_activity` and ASH are per node.
 - `yb-perf/scripts/metrics-check.sh` -- the metrics checks in one Prometheus pass,
   on YBA (`node_prefix` / `export_type` selectors) or a self-managed Prometheus.
 

@@ -3,7 +3,7 @@
 -- before calling anything cluster-wide.
 -- Run: ysqlsh -h <host> -p 5433 -U <user> -d <db> -f ash.sql            (last 10 minutes)
 --      ysqlsh ... -v window='30 minutes' -f ash.sql                       (other window)
--- First section errors with 'relation "yb_active_session_history" does not exist' => ASH is off
+-- First section errors with 'ysql_yb_enable_ash gflag must be enabled' => ASH is off
 -- (TServer GFlag ysql_yb_enable_ash, restart; Aeon: support ticket). permission denied => needs pg_monitor.
 \pset pager off
 SET statement_timeout = '30s';

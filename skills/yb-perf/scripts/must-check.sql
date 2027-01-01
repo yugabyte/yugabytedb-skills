@@ -5,8 +5,8 @@
 -- Reads catalog / pg_stat_* views only. The two SETs change this session only, no data.
 -- EXPLAIN ANALYZE executes the statement -- never run it on INSERT/UPDATE/DELETE (or any write);
 -- use plain EXPLAIN, or an equivalent SELECT.
--- pg_stat_statements, pg_stat_activity, pg_locks and yb_terminated_queries are per node:
--- run on every tserver for full coverage (all-nodes.sh). The pg_class / pg_constraint reads are cluster-wide.
+-- pg_stat_statements, pg_stat_activity and yb_terminated_queries are per node:
+-- run on every tserver for full coverage (all-nodes.sh). pg_locks and the pg_class / pg_constraint reads are cluster-wide.
 \pset pager off
 SET statement_timeout = '30s';
 SET yb_locks_min_txn_age = 0;   -- show ALL lock holders/waiters, not only transactions >= 1 s (the default)
@@ -19,7 +19,7 @@ SELECT current_setting('yb_enable_pg_stat_statements_rpc_stats', true)     AS rp
 \echo '   (a SET here does not fix that; ALTER DATABASE|ROLE ... SET reaches only new sessions -- pooled connections must reconnect).'
 SELECT stats_reset AS pgss_last_reset, now() - stats_reset AS window_covered FROM pg_stat_statements_info;
 
-\echo '== S1. Retries per call (contention, or lock waits under Read Committed). Fast mean + retries = waiting =='
+\echo '== S1. Retries per call (contention, or lock waits under Read Committed). Fast mean + retries = waiting. 0 retries does not rule out lock waits: a single-row write by full primary key that reads nothing first waits in mean_exec_time / max_exec_time and is NOT listed by this script: query both columns for that write =='
 SELECT left(query, 80) AS query, calls,
        round(mean_exec_time::numeric, 2) AS mean_ms, round(max_exec_time::numeric, 1) AS max_ms,
        round(conflict_retries::numeric / NULLIF(calls, 0), 2) AS conflict_retries_per_call,
@@ -28,7 +28,7 @@ FROM pg_stat_statements
 WHERE calls >= 5 AND (conflict_retries + read_restart_retries) > 0.1 * calls
 ORDER BY (conflict_retries + read_restart_retries) DESC LIMIT 10;
 
-\echo '== S2+S3. Five samples ~0.25 s apart: (a) transactions much older than their current statement (locks held across other work); (b) ungranted locks. Zero rows in every sample is INCONCLUSIVE for short transactions -- trust check S1 (retries) and app latency over an empty sample. =='
+\echo '== S2+S3. Five samples ~0.25 s apart: (a) transactions much older than their current statement (locks held across other work); (b) ungranted locks. Zero rows in every sample is INCONCLUSIVE for short transactions -- trust S1 (retries), max_exec_time of single-row writes (see S1) and app latency over an empty sample. =='
 SELECT 'activity 1' AS s, pid, state, wait_event_type, wait_event,
        round(extract(epoch FROM now() - xact_start) * 1000) AS txn_age_ms,
        round(extract(epoch FROM now() - query_start) * 1000) AS stmt_age_ms,
@@ -112,7 +112,7 @@ FROM pg_stat_statements
 WHERE calls >= 5 AND docdb_rows_scanned > 10 * GREATEST(rows, 1)
 ORDER BY docdb_rows_scanned DESC LIMIT 10;
 
-\echo '== Tail latency: p99/p50 > 10 = occasional very slow runs (retries, hot tablet, cold cache) behind a healthy mean =='
+\echo '== Tail latency: p99/p50 > 10 = occasional very slow runs (retries, lock waits, hot tablet, cold cache) behind a healthy mean =='
 SELECT left(query, 80) AS query, calls,
        round(yb_get_percentile(yb_latency_histogram, 50)::numeric, 2) AS p50_ms,
        round(yb_get_percentile(yb_latency_histogram, 99)::numeric, 2) AS p99_ms,
@@ -126,7 +126,7 @@ ORDER BY yb_get_percentile(yb_latency_histogram, 99) DESC NULLS LAST LIMIT 10;
 SELECT count(*) AS nodes_serving, string_agg(host, ', ' ORDER BY host) AS hosts FROM yb_servers();
 
 \echo '== S9. Tables never analysed (cluster-wide pg_class.reltuples: -1 on PG15-based 2025.1+; 0 on PG11-based 2024.x, where 0 can also be an empty table).'
-\echo '   n_live_tup / last_*analyze are per node, and Auto Analyze writes last_analyze, not last_autoanalyze =='
+\echo '   n_live_tup / last_*analyze are per node, and Auto Analyze writes last_analyze before 2026.1.3, last_autoanalyze from 2026.1.3 =='
 SELECT n.nspname AS schema, c.relname, c.reltuples::bigint AS est_rows
 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE c.relkind IN ('r', 'p')

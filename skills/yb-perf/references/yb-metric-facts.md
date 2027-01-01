@@ -13,7 +13,7 @@ What metrics mean and where to read them, limited to facts current models often 
 ## Tablet limits and splitting
 
 - Limit = `tablet_replicas_per_gib_limit` (default 1462, live) x GiB of tablet-overhead memory (`tablet_overhead_size_percentage` of tserver memory), and/or `tablet_replicas_per_core_limit` (0 = off, live).
-- `enforce_tablet_replica_limits` (master) default differs by version: true in 2024.2 / 2025.1 docs, false on 2025.2.1 (live). Check the flag before calling the limit enforced.
+- `enforce_tablet_replica_limits` (master) is false by default in every release from 2024.2 to 2026.1; the 2024.2 and 2025.1 docs say true, but the source does not. Check the flag before calling the limit enforced.
 - A rejected CREATE TABLE says "...would cause the total running tablet replica count to exceed the safe system maximum" (docs).
 - Master UI `:7000` > Tablet Servers > Universe Summary shows Active Tablet-Peers and Tablet Peer Limit (docs).
 - Automatic split low phase: `tablet_split_low_phase_size_threshold_bytes` 128 MiB (live).

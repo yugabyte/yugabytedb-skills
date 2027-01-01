@@ -56,4 +56,4 @@ convention not present on that stack. Discover anything else with
 ## Host and container CPU
 
 - VM: node_exporter `node_cpu_seconds_total` (YBA recording rules `node_cpu_usage*` exist only where loaded).
-- Kubernetes: cAdvisor `container_cpu_usage_seconds_total{container="yb-tserver"}`; YBA exposes `container_cpu_usage{container_name="yb-tserver"}` in cores (YBA).
+- Kubernetes: cAdvisor `container_cpu_usage_seconds_total{container="yb-tserver"}`; YBA exposes `container_cpu_usage{container_name="yb-tserver"}` as a fraction of the CPU request, not in cores and not of the limit (YBA).
