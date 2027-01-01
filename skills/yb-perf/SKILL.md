@@ -62,7 +62,7 @@ wrong conclusions. It covers two layers: SQL / session (S rows) and metrics (M r
 
 | # | Check | Where | Means |
 |---|---|---|---|
-| S1 | `conflict_retries` / `read_restart_retries` per call > 0.1 | pgss | Contention, or **lock waits under Read Committed** (a wait becomes a retry). A fast mean with retries is waiting, not fast. Zero retries does not rule out lock waits: for a single-row write by full primary key, the wait is in `mean_exec_time` / `max_exec_time`. |
+| S1 | `conflict_retries` / `read_restart_retries` per call > 0.1 | pgss | Contention, or **lock waits under Read Committed** (a wait becomes a retry). A fast mean with retries is waiting, not fast. Zero retries does not rule out lock waits: for a single-row write by full primary key that reads nothing first, the wait is in `mean_exec_time` / `max_exec_time` (the script does not list these). |
 | S2 | Transaction age ≫ current statement time; `idle in transaction` | `pg_stat_activity` | Something holds locks across other work. Look at what the same transaction does after its first write. |
 | S3 | `pg_locks` shows nothing | `pg_locks` | **Not proof of no blocking.** It hides transactions younger than `yb_locks_min_txn_age` (default 1 s). `SET yb_locks_min_txn_age = 0` in your session (changes no data), and sample more than once. |
 | S4 | Same statement text in two pgss rows; or `mean_plan_time` ≫ `mean_exec_time` on a point query | pgss | **Per-connection catalog warm-up**: the app opens a connection per request. Confirm with one fresh-session timing. Fix: connection pooling, not the query. |
@@ -85,7 +85,7 @@ wrong conclusions. It covers two layers: SQL / session (S rows) and metrics (M r
 | M7 | RocksDB seek/next per op, per `table_name` | High seek/next for flat row counts = tombstones (delete-heavy tables; S6). Heavy load on a table is not itself a finding (step 6). |
 | M8 | `rocksdb_stall_micros`, queued compactions | Write stalls from compaction debt. |
 | M9 | Master RPC latency and queue rejections | Catalog / DDL / heartbeat pressure on the master leader. |
-| M10 | Transaction conflicts, wait-queue waiters | Contention: confirm in SQL (S1 retries, `scripts/ash.sql`). |
+| M10 | Transaction conflicts, wait-queue waiters | Contention: confirm in SQL (S1 retries, `scripts/ash.sql`). 0 retries does not clear it (S1). |
 | M11 | App metrics, if exported: per-endpoint or activity latency | Confirms the scope (step 1) from the user's side. |
 
 ## Safety

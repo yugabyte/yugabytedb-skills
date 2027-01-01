@@ -78,7 +78,7 @@ if has "node_cpu_seconds_total{${HS:+$HS,}mode=\"idle\"}"; then
 elif has "container_cpu_usage_seconds_total{${PS:+$PS,}container=\"yb-tserver\"}"; then
   show "M3b. tserver container CPU cores (cAdvisor, Kubernetes)" "sum by (pod) (rate(container_cpu_usage_seconds_total{${PS:+$PS,}container=\"yb-tserver\"}[2m]))"
 elif has "container_cpu_usage{${PS:+$PS,}container_name=\"yb-tserver\"}"; then
-  show "M3b. tserver container CPU cores (YBA Kubernetes recording)" "sum by (pod_name) (container_cpu_usage{${PS:+$PS,}container_name=\"yb-tserver\"})"
+  show "M3b. tserver container CPU, fraction of the CPU request (YBA Kubernetes recording; 1 = 100%)" "sum by (pod_name) (container_cpu_usage{${PS:+$PS,}container_name=\"yb-tserver\"})"
 elif has "podman_container_cpu_seconds_total"; then
   show "M3b. container CPU cores (podman exporter)" 'rate(podman_container_cpu_seconds_total[2m]) * on (id) group_left(name) podman_container_info{name=~".*(yugabyte|tserver).*"}'
 else
