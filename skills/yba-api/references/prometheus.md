@@ -46,8 +46,9 @@ For the **universe's own pods** (tserver/master — needed for SQL access and fo
 ```bash
 kubectl --context <ctx> get pods -A | grep yb-tserver   # tserver pods
 kubectl --context <ctx> get pods -A | grep yb-master    # master pods
-# Namespace is the first column; tserver pods are <node>-yb-tserver-N, masters <node>-yb-master-N.
-# Label alternative (note the full key, NOT bare app=): -l app.kubernetes.io/name=yb-tserver
+# Namespace is the first column. Pods are <helm-release>-yb-tserver-N and <helm-release>-yb-master-N, or
+# yb-tserver-N and yb-master-N on universes that use the old naming style.
+# Label alternative: -l app.kubernetes.io/name=yb-tserver   (old naming style: -l app=yb-tserver)
 ```
 
 > **Simplest path when port-forward is blocked or the platform pod is hard to find (recommended for quick triage / lower-capability models):** skip Prometheus entirely and use the **YBA metrics proxy** — `POST /api/v1/customers/{cid}/metrics` with the API token (see the table above and the "YBA proxy alternative" section below). It needs only the YBA URL + token you already have, no kubectl, no port-forward — and returns the same series the YBA UI panels render. Prefer the bundled Prometheus when you need ad-hoc PromQL; fall back to the proxy whenever reaching `:9090` is any trouble.
@@ -79,7 +80,7 @@ PromQL filters reference labels that map to YBA concepts. Pull them from the YBA
 | PromQL label | Where it comes from |
 |---|---|
 | `node_prefix` | `GET /api/v1/customers/{cid}/universes/{uni}` → `universeDetails.nodePrefix`. Looks like `yb-<env>-<universe-name>-<n>` (cloud) or `yb-<id>-<region>-<az>-<...>` (k8s). |
-| `pod_name=~...` (k8s) | `universeDetails.nodeDetailsSet[].nodeName` from the same response, joined with `\|` and turned into a regex. The tserver pods follow `<node>-yb-tserver-N` and master pods `<node>-yb-master-N`. |
+| `pod_name=~...` (k8s) | `universeDetails.nodeDetailsSet[].cloudInfo.kubernetesPodName` from the same response, joined with `\|`. Do not use `nodeName`: it is the pod name without its Helm release, and with the zone added on a multi-zone provider (`yb-tserver-0_<az>`), so it matches no `pod_name`. |
 | `namespace=~...` (k8s) | `universeDetails.nodeDetailsSet[].cloudInfo.kubernetesNamespace` (deduplicated, joined with `\|`). |
 | `service_type` | Component being scraped: `SQLProcessor` (YSQL/YCQL), `TabletServerService` (read/write paths), `ConsensusService`, `RaftServer`, etc. |
 | `server_type` | `yb_cqlserver`, `yb_ysqlserver`, `yb_tserver`, `yb_master`. |
@@ -95,8 +96,10 @@ def universe_promql_labels(universe: dict) -> dict:
         "node_prefix": d.get("nodePrefix"),
         "namespaces":  sorted({n["cloudInfo"].get("kubernetesNamespace")
                                for n in nodes if n.get("cloudInfo", {}).get("kubernetesNamespace")}),
-        "tserver_pods": [f"{n['nodeName']}-yb-tserver-(.*)" for n in nodes if n.get("nodeName")],
-        "master_pods":  [f"{n['nodeName']}-yb-master-(.*)"  for n in nodes if n.get("nodeName")],
+        "tserver_pods": [n["cloudInfo"]["kubernetesPodName"] for n in nodes
+                         if n.get("isTserver") and n.get("cloudInfo", {}).get("kubernetesPodName")],
+        "master_pods":  [n["cloudInfo"]["kubernetesPodName"] for n in nodes
+                         if n.get("isMaster") and n.get("cloudInfo", {}).get("kubernetesPodName")],
     }
 ```
 
@@ -152,13 +155,15 @@ max(max_over_time(rpc_latency{
 
 YSQL statement series (`server_type="yb_ysqlserver"`) have no quantile series on 2025.2.1 (only `_sum` / `_count`); take YSQL percentiles from `pg_stat_statements` (`yb_get_percentile`) instead.
 
-### Container CPU (Kubernetes universe), as a percentage of one core
+### Container CPU (Kubernetes universe), as a percentage of the CPU request
+
+`container_cpu_usage` is a YBA recording rule that divides the cores used by the pod's CPU request, so 100 means the whole request, not one core and not the limit. For cores, use `rate(container_cpu_usage_seconds_total{...}[2m])`.
 
 ```promql
 avg(avg_over_time(container_cpu_usage{
     container_name="yb-tserver",
     namespace=~"default|default|default",
-    pod_name=~"ybuniverse-914787-urope-west2-a-uamw-yb-tserver-(.*)|ybuniverse-914787-urope-west2-b-vamw-yb-tserver-(.*)|ybuniverse-914787-urope-west2-c-wamw-yb-tserver-(.*)"
+    pod_name=~"ybuniverse-914787-urope-west2-a-uamw-yb-tserver-0|ybuniverse-914787-urope-west2-b-vamw-yb-tserver-0|ybuniverse-914787-urope-west2-c-wamw-yb-tserver-0"
 }[30s])) * 100
 ```
 
@@ -167,7 +172,7 @@ Build the `pod_name=~...` regex from `universe_promql_labels()["tserver_pods"]` 
 ### Container memory (Kubernetes), as bytes
 
 ```promql
-sum(container_memory_usage{
+sum(container_memory_working_set_bytes{
     container_name="yb-tserver",
     namespace=~"default",
     pod_name=~"<tserver-pod-regex>"
@@ -176,10 +181,10 @@ sum(container_memory_usage{
 
 ### CPU on cloud nodes (node-exporter), as a percentage
 
-For non-Kubernetes universes the `container_*` series do not exist; use `node_cpu` from node-exporter:
+For non-Kubernetes universes the `container_*` series do not exist; use `node_cpu_seconds_total` from node-exporter:
 
 ```promql
-100 - avg(rate(node_cpu{
+100 - avg(rate(node_cpu_seconds_total{
     node_prefix="yb-dev-universe-914787231",
     mode="idle"
 }[1m])) by (exported_instance) * 100
@@ -188,11 +193,11 @@ For non-Kubernetes universes the `container_*` series do not exist; use `node_cp
 ### Disk space used per node
 
 ```promql
-sum(node_filesystem_size{
+sum(node_filesystem_size_bytes{
     node_prefix="yb-dev-universe-914787231",
     mountpoint=~"/mnt/d.*"
 }
- - node_filesystem_free{
+ - node_filesystem_free_bytes{
     node_prefix="yb-dev-universe-914787231",
     mountpoint=~"/mnt/d.*"
 }) by (exported_instance)
@@ -360,7 +365,7 @@ Discover the available metric names via `GET /api/v1/metrics_list` or by inspect
 | Anti-Pattern | Consequence | Do Instead |
 |---|---|---|
 | Hard-coding `node_prefix` from a different universe | Empty results | Always read it from `GET /universes/{uni}` → `universeDetails.nodePrefix`. |
-| Building the Kubernetes pod regex by hand | Misses pods after edits / scale-out | Derive from `universeDetails.nodeDetailsSet[].nodeName`. |
+| Building the Kubernetes pod regex by hand | Misses pods after edits / scale-out | Derive from `universeDetails.nodeDetailsSet[].cloudInfo.kubernetesPodName`, and read it again after an edit. |
 | Using `rate(...)` over windows shorter than 2× the scrape interval | Empty or noisy series (default scrape is 10–30 s) | Use windows of `30s` or longer; `1m` is a safe default. |
 | Querying the dashboard proxy when you actually need PromQL | Forced to use UI's metric names; no ad-hoc filters | Query `:9090` directly. |
 | Exposing `:9090` publicly | Prometheus has no auth | Keep it on a private network, or front it with the YBA proxy / a reverse proxy. |
