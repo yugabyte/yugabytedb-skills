@@ -19,7 +19,7 @@ SELECT current_setting('yb_enable_pg_stat_statements_rpc_stats', true)     AS rp
 \echo '   (a SET here does not fix that; ALTER DATABASE|ROLE ... SET reaches only new sessions -- pooled connections must reconnect).'
 SELECT stats_reset AS pgss_last_reset, now() - stats_reset AS window_covered FROM pg_stat_statements_info;
 
-\echo '== S1. Retries per call (contention, or lock waits under Read Committed). Fast mean + retries = waiting. 0 retries does not rule out lock waits: a single-row write by full primary key that reads nothing first waits in mean_exec_time / max_exec_time, and is NOT listed here =='
+\echo '== S1. Retries per call (contention, or lock waits under Read Committed). Fast mean + retries = waiting. 0 retries does not rule out lock waits: a single-row write by full primary key that reads nothing first waits in mean_exec_time / max_exec_time and is NOT listed here (see Tail latency) =='
 SELECT left(query, 80) AS query, calls,
        round(mean_exec_time::numeric, 2) AS mean_ms, round(max_exec_time::numeric, 1) AS max_ms,
        round(conflict_retries::numeric / NULLIF(calls, 0), 2) AS conflict_retries_per_call,
@@ -28,7 +28,7 @@ FROM pg_stat_statements
 WHERE calls >= 5 AND (conflict_retries + read_restart_retries) > 0.1 * calls
 ORDER BY (conflict_retries + read_restart_retries) DESC LIMIT 10;
 
-\echo '== S2+S3. Five samples ~0.25 s apart: (a) transactions much older than their current statement (locks held across other work); (b) ungranted locks. Zero rows in every sample is INCONCLUSIVE for short transactions -- trust S1 (retries, and max_exec_time of single-row writes) and app latency over an empty sample. =='
+\echo '== S2+S3. Five samples ~0.25 s apart: (a) transactions much older than their current statement (locks held across other work); (b) ungranted locks. Zero rows in every sample is INCONCLUSIVE for short transactions -- trust S1 (retries), Tail latency (single-row writes) and app latency over an empty sample. =='
 SELECT 'activity 1' AS s, pid, state, wait_event_type, wait_event,
        round(extract(epoch FROM now() - xact_start) * 1000) AS txn_age_ms,
        round(extract(epoch FROM now() - query_start) * 1000) AS stmt_age_ms,
@@ -112,7 +112,7 @@ FROM pg_stat_statements
 WHERE calls >= 5 AND docdb_rows_scanned > 10 * GREATEST(rows, 1)
 ORDER BY docdb_rows_scanned DESC LIMIT 10;
 
-\echo '== Tail latency: p99/p50 > 10 = occasional very slow runs (retries, hot tablet, cold cache) behind a healthy mean =='
+\echo '== Tail latency: p99/p50 > 10 = occasional very slow runs (retries, lock waits, hot tablet, cold cache) behind a healthy mean =='
 SELECT left(query, 80) AS query, calls,
        round(yb_get_percentile(yb_latency_histogram, 50)::numeric, 2) AS p50_ms,
        round(yb_get_percentile(yb_latency_histogram, 99)::numeric, 2) AS p99_ms,

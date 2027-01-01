@@ -10,7 +10,7 @@ often get wrong. "(live)" = re-checked on a 2025.2.1 RF3 cluster; "(docs)" = Yug
 - `yb_get_percentile()` over the latency histogram returns milliseconds, like `mean_exec_time` (live).
 - `pg_stat_statements.track_planning` defaults on (off in PostgreSQL), so `mean_plan_time` is filled (live).
 - `docdb_rows_scanned` counts rows read in DocDB storage.
-- `conflict_retries`, `read_restart_retries`, `total_retries` (all retries): per-statement counts. Under Read Committed, a wait on a blocker that commits shows up as a retry for `SELECT ... FOR UPDATE`, multi-row writes and writes that must read the row first (an extra predicate, or a secondary index on a changed column or on a table deleted from), but as exec time with 0 retries for any other single-row write by full primary key. If the blocker rolls back, it is exec time for both (live, also on 2026.1.3.3).
+- `conflict_retries`, `read_restart_retries`, `total_retries` (all retries): per-statement counts. Under Read Committed, a wait on a blocker that commits shows up as a retry for `SELECT ... FOR UPDATE`, multi-row writes and writes that must read the row first (for example an extra predicate, an affected secondary index, a CHECK constraint, a row trigger, or `col = col - 1` on a NOT NULL column), but as exec time with 0 retries for a single-row write by full primary key that reads nothing first. If the blocker rolls back, it is exec time for both (live, also on 2026.1.3.3).
 - `yb_enable_pg_stat_statements_rpc_stats` gates `docdb_rows_scanned` / `_returned`, `docdb_read_rpcs` / `_write_rpcs`, `docdb_read_operations` / `_write_operations`, `docdb_wait_time` (DocDB waits) and `catalog_wait_time` (catalog reads); off by default on 2025.2.1 (live).
 - It is a runtime GUC, not a GFlag: `ALTER DATABASE|ROLE ... SET`, no restart, self-service on Aeon. It reaches only **new** sessions on that database / role: a long-lived pool keeps the old value until its connections reconnect, so recycle the pool and let the workload run before reading pgss -- columns still empty after the change are not data.
 - `yb_enable_pg_stat_statements_docdb_metrics` gates `docdb_seeks` / `_nexts` / `_prevs`, `docdb_read_time` / `_write_time`, `docdb_obsolete_rows_scanned`; neither the GUC nor the columns exist on 2025.2.1 (live).
@@ -38,7 +38,7 @@ often get wrong. "(live)" = re-checked on a 2025.2.1 RF3 cluster; "(docs)" = Yug
 - `pg_locks` hides transactions younger than `yb_locks_min_txn_age` (default 1 s, live) and caps output at `yb_locks_max_transactions` (16, live). `SET yb_locks_min_txn_age = 0` in your session.
 - `pg_locks.ybdetails->'blocked_by'` lists the blocking transaction ids; `pg_locks` also has `waitend` next to `waitstart` (live).
 - `yb_cancel_transaction('<uuid>')` rolls back one distributed transaction; destructive, propose and get approval first.
-- `yb_terminated_queries` (`query_end_time`, `termination_reason`, `query_text`): up to 1,000 per node, in memory. Lost on a crash, and on a clean restart of 2025.2.1, but kept after a clean restart of 2026.1.3.3 (live). `termination_reason` SIGKILL = OOM kill.
+- `yb_terminated_queries` (`query_end_time`, `termination_reason`, `query_text`): up to 1,000 per node, in memory. Kept after a clean restart and after one backend is killed; lost if the tserver and postgres processes are killed (live, also on 2026.1.3.3). `termination_reason` SIGKILL = OOM kill.
 - High `read_restart_retries` points at clock skew or long read snapshots.
 
 ## EXPLAIN (ANALYZE, DIST)
