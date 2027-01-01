@@ -46,7 +46,7 @@ often get wrong. "(live)" = re-checked on a 2025.2.1 RF3 cluster; "(docs)" = Yug
 - `ANALYZE` executes the statement; never on a write -- use plain `EXPLAIN` or an equivalent `SELECT`.
 - A predicate shown as `Storage Filter` (not `Index Cond`) on a high-call UPDATE/DELETE: every call reads the row from storage even when it then matches nothing and writes nothing.
 - Batched join node: `YB Batched Nested Loop Join`; inner `Index Cond: (c = ANY (ARRAY[...]))` with `loops` = outer rows / batch size, rounded up (live: 3,000 outer rows at the default 1,024 gave `loops=3`), multi-column `ROW(a, b) = ANY (ARRAY[ROW(o.a, o.b), ...])`. Batching cuts Storage Read Requests by about the batch factor.
-- Batch size default was 1 (off) on 2.20 and earlier. From 2.21 / 2024.2, `enable_nestloop = off` does not disable BNL.
+- Batch size default was 1 (off) on 2.20 and earlier. From 2.21 / 2024.1, `enable_nestloop = off` does not disable BNL.
 - Plain `EXPLAIN` has no `loops`; judge the join by node type and `Index Cond` form.
 - Tombstones and obsolete versions are not counted in `docdb_rows_scanned` / `Storage Rows Scanned`, so the plan can look clean (scan ratio about 1). Evidence: latency plus `rocksdb_number_db_seek` / `_next` (and `_prev`) per operation.
 
@@ -54,7 +54,7 @@ often get wrong. "(live)" = re-checked on a 2025.2.1 RF3 cluster; "(docs)" = Yug
 
 - Comment hints work by default. Hint table `norm_query_string` matches exactly: `?` where literals are inlined, `$n` for bound parameters (verified on 2026.1.1.0).
 - `pg_hint_plan.yb_use_query_id_for_hinting` (default off, live) makes the hint table match on query id.
-- From 2.21 / 2024.2 `YBBatchedNL(a b)` forces the batched join. `NestLoop(a b)` alone does not force the unbatched one: while `yb_prefer_bnl` is on (default), the planner can still batch it, and `yb_enable_batchednl = off` alone does not stop that. Set both off to get the unbatched join (live, also on 2026.1.3.3).
+- From 2.21 / 2024.1 `YBBatchedNL(a b)` forces the batched join. `NestLoop(a b)` alone does not force the unbatched one: while `yb_prefer_bnl` is on (default), the planner can still batch it, and `yb_enable_batchednl = off` alone does not stop that. Set both off to get the unbatched join (live, also on 2026.1.3.3).
 - `yb_max_merge_scan_streams` (default 0 = off, live; named `yb_max_saop_merge_streams` before 2025.2.3, and the old name still works) merges per-element index scans of an `IN` list into one ordered stream for `ORDER BY ... LIMIT`.
 - `yb_enable_derived_saops` and `yb_enable_derived_equalities` are off by default on 2025.2.1 (live).
 
