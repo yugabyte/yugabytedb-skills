@@ -39,9 +39,9 @@ wrong conclusions. It covers two layers: SQL / session (S rows) and metrics (M r
      and ends with a per-node verdict.
 3. **Drill into the layer the evidence points at; confirm with the other** (conflicts in
    metrics → retries / ASH in SQL; a uniform SQL latency rise → the per-node M rows).
-4. **Rank causes by the latency the user feels, not by database time spent.** Waits (row
-   locks, conflict retries, queueing) are **excluded** from `pg_stat_statements` timings, so a
-   1 ms statement can be the 500 ms problem.
+4. **Rank causes by the latency the user feels, not by database time spent.** `pg_stat_statements`
+   times only the **last attempt** of a statement, so a lock wait that ends in a conflict retry is
+   missing and a 1 ms statement can be the 500 ms problem. A wait without a retry is included (S1).
 5. **Break every latency, CPU or queue metric down per node before reading an aggregate.** On
    RF3, one bad node is diluted about 3× in a cluster average. Compare each node with its
    peers; the outlier is the finding.
@@ -62,11 +62,11 @@ wrong conclusions. It covers two layers: SQL / session (S rows) and metrics (M r
 
 | # | Check | Where | Means |
 |---|---|---|---|
-| S1 | `conflict_retries` / `read_restart_retries` per call > 0.1 | pgss | Contention, or **lock waits under Read Committed** (a wait becomes a retry). A fast mean with retries is waiting, not fast. |
+| S1 | `conflict_retries` / `read_restart_retries` per call > 0.1 | pgss | Contention, or **lock waits under Read Committed** (a wait becomes a retry). A fast mean with retries is waiting, not fast. Zero retries does not rule out lock waits: for a single-row write by full primary key, the wait is in `mean_exec_time` / `max_exec_time`. |
 | S2 | Transaction age ≫ current statement time; `idle in transaction` | `pg_stat_activity` | Something holds locks across other work. Look at what the same transaction does after its first write. |
 | S3 | `pg_locks` shows nothing | `pg_locks` | **Not proof of no blocking.** It hides transactions younger than `yb_locks_min_txn_age` (default 1 s). `SET yb_locks_min_txn_age = 0` in your session (changes no data), and sample more than once. |
 | S4 | Same statement text in two pgss rows; or `mean_plan_time` ≫ `mean_exec_time` on a point query | pgss | **Per-connection catalog warm-up**: the app opens a connection per request. Confirm with one fresh-session timing. Fix: connection pooling, not the query. |
-| S5 | `docdb_rows_scanned` / `rows` ≫ 1; or `Storage Rows Scanned` = 2× rows returned | pgss / `EXPLAIN (ANALYZE, DIST)` | Scan amplification (missing index or blocked pushdown), or a non-covering index (index + table read). For an aggregate (`count(*)`, `GROUP BY`) compare scanned-per-call with the table's row count instead. **`docdb_rows_*` are filled only while `yb_enable_pg_stat_statements_rpc_stats` was on in the workload's sessions (off by default on 2025.2): if it was off, S5 is a gap, not a pass** -- use `EXPLAIN (ANALYZE, DIST)` on a read. |
+| S5 | `docdb_rows_scanned` / `rows` ≫ 1; or `Storage Rows Scanned` = 2× rows returned | pgss / `EXPLAIN (ANALYZE, DIST)` | Scan amplification (missing index or blocked pushdown), or a non-covering index (index + table read). For an aggregate (`count(*)`, `GROUP BY`) compare scanned-per-call with the table's row count instead. **`docdb_rows_*` are filled only while `yb_enable_pg_stat_statements_rpc_stats` was on in the workload's sessions (off by default up to 2025.2.4): if it was off, S5 is a gap, not a pass** -- use `EXPLAIN (ANALYZE, DIST)` on a read. |
 | S6 | Latency high but scan ratio ≈ 1 (measured -- see S5) on a queue-like or delete-heavy table | pgss + M7 | **Tombstones** from deletes: YugabyteDB counts live rows, so the plan looks clean. |
 | S7 | `PRIMARY KEY (ts ASC ...)` or another range key on a monotonic value | schema | All inserts hit the last range tablet. More tablets won't fix it; a hash-prefixed key will. |
 | S8 | `yb_servers()` count, `follower_lag_ms`, uniform latency rise across unrelated statements | SQL / M1, M6 | Node or infrastructure event, not a query defect. Don't invent a SQL cause; find the node in the M rows. |
@@ -100,7 +100,7 @@ wrong conclusions. It covers two layers: SQL / session (S rows) and metrics (M r
 - `scripts/must-check.sql` -- run first for SQL: S1-S5, S8, S9 plus context (version, pgss window), p99/p50, unindexed foreign keys and abnormal terminations.
 - `scripts/metrics-check.sh` -- run first for metrics: M1-M10 in one Prometheus pass (read-only HTTP GETs; Read and Write mean and p99), YBA or self-managed selectors. M11 (app metrics) is a reminder only: check it yourself.
 - `scripts/ash.sql` -- when time goes to waits: ASH wait breakdown, top `query_id`, hot tablets, zone split (`-v window='30 minutes'`).
-- `scripts/all-nodes.sh` -- pgss, `pg_stat_activity`, `pg_locks` and ASH are per node: run either SQL file on every node (`--help` for host mapping, `--exec`, `--kube`).
+- `scripts/all-nodes.sh` -- pgss, `pg_stat_activity` and ASH are per node (`pg_locks` is cluster-wide): run either SQL file on every node (`--help` for host mapping, `--exec`, `--kube`).
 - [references/yb-facts.md](references/yb-facts.md) -- read before relying on a column, GUC, default, version gate or wait-event name: pgss, stats, locks, EXPLAIN, hints, query diagnostics, ASH.
 - [references/access.md](references/access.md) -- read when there is no direct `ysqlsh`: YBA Kubernetes, Aeon, paste mode, CSV exports.
 - [references/metric-names.md](references/metric-names.md) -- read before writing PromQL beyond the script: exact metric and label names, YBA vs self-managed labels.

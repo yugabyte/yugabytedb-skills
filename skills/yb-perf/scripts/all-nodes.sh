@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # all-nodes.sh -- run a read-only .sql file or one statement on every YSQL node and prefix each
-# output line with the node. pg_stat_statements, pg_stat_activity, pg_locks, ASH and
-# yb_terminated_queries are per node, so one connection sees only one node's share.
+# output line with the node. pg_stat_statements, pg_stat_activity, ASH and yb_terminated_queries
+# are per node, so one connection sees only one node's share. pg_locks is cluster-wide.
 #
 # Usage:
 #   all-nodes.sh [mode] (-f file.sql | -c 'SQL') [-- extra ysqlsh args, e.g. -v window='30 minutes']

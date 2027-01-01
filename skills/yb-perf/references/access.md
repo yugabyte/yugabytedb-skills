@@ -15,7 +15,7 @@ kubectl --context <ctx> port-forward -n <ns> <node>-yb-tserver-0 5433:5433   # o
 scripts/all-nodes.sh --kube <ns> --context <ctx> -f scripts/must-check.sql  # every pod
 ```
 
-Each pod is one node: per-node views (pgss, `pg_stat_activity`, `pg_locks`, ASH) show only its share.
+Each pod is one node: per-node views (pgss, `pg_stat_activity`, ASH) show only its share. `pg_locks` shows the whole cluster from any pod.
 
 ## YugabyteDB Aeon
 
@@ -23,9 +23,9 @@ GFlags are not self-service on Aeon: they need a support ticket (usually a resta
 
 | Self-service (SQL) | Support ticket (GFlag) | Not available |
 |---|---|---|
-| `pg_stat_statements`, `pg_stat_activity`, `pg_locks` (other sessions need `pg_monitor`) | Enable ASH if the relation is missing: `ysql_yb_enable_ash` | TServer / master log files (ask support for extracts) |
+| `pg_stat_statements`, `pg_stat_activity`, `pg_locks` (other sessions need `pg_monitor`) | Enable ASH if a query on it fails with `ysql_yb_enable_ash gflag must be enabled` | TServer / master log files (ask support for extracts) |
 | `EXPLAIN (ANALYZE, DIST)`, manual `ANALYZE` | `yb_query_diagnostics`: `ysql_yb_enable_query_diagnostics` (2025.2+) | Full Prometheus surface: the public API's cluster-metrics endpoint is a small curated set; configure metrics export instead |
-| GUCs incl. `yb_enable_pg_stat_statements_rpc_stats` via `ALTER DATABASE ... SET` (new sessions only: pooled connections must reconnect) | Query Plan Management: `yb_pg_stat_plans_track` (later than 2025.2.1; check `SHOW`) | |
+| GUCs incl. `yb_enable_pg_stat_statements_rpc_stats` via `ALTER DATABASE ... SET` (new sessions only: pooled connections must reconnect) | Query Plan Management: `yb_pg_stat_plans_track` (from 2025.2.3; on by default from 2026.1) | |
 | ASH, if `SELECT count(*) FROM yb_active_session_history` works | Slow-statement logging, `auto_explain` (logs are not user-visible) | |
 | Console: Slow Queries, Insights (Performance Advisor: cluster > Performance > Insights, unverified), Metrics, Connection Pooling (default 10 client connections per server connection, docs) | Connection limits, ASH sampling interval, any other GFlag | |
 

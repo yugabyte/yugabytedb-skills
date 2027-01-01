@@ -5,8 +5,8 @@
 -- Reads catalog / pg_stat_* views only. The two SETs change this session only, no data.
 -- EXPLAIN ANALYZE executes the statement -- never run it on INSERT/UPDATE/DELETE (or any write);
 -- use plain EXPLAIN, or an equivalent SELECT.
--- pg_stat_statements, pg_stat_activity, pg_locks and yb_terminated_queries are per node:
--- run on every tserver for full coverage (all-nodes.sh). The pg_class / pg_constraint reads are cluster-wide.
+-- pg_stat_statements, pg_stat_activity and yb_terminated_queries are per node:
+-- run on every tserver for full coverage (all-nodes.sh). pg_locks and the pg_class / pg_constraint reads are cluster-wide.
 \pset pager off
 SET statement_timeout = '30s';
 SET yb_locks_min_txn_age = 0;   -- show ALL lock holders/waiters, not only transactions >= 1 s (the default)
@@ -19,7 +19,7 @@ SELECT current_setting('yb_enable_pg_stat_statements_rpc_stats', true)     AS rp
 \echo '   (a SET here does not fix that; ALTER DATABASE|ROLE ... SET reaches only new sessions -- pooled connections must reconnect).'
 SELECT stats_reset AS pgss_last_reset, now() - stats_reset AS window_covered FROM pg_stat_statements_info;
 
-\echo '== S1. Retries per call (contention, or lock waits under Read Committed). Fast mean + retries = waiting =='
+\echo '== S1. Retries per call (contention, or lock waits under Read Committed). Fast mean + retries = waiting. 0 retries does not rule out lock waits: for a single-row write by full primary key they are in mean_ms / max_ms =='
 SELECT left(query, 80) AS query, calls,
        round(mean_exec_time::numeric, 2) AS mean_ms, round(max_exec_time::numeric, 1) AS max_ms,
        round(conflict_retries::numeric / NULLIF(calls, 0), 2) AS conflict_retries_per_call,
