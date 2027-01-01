@@ -80,7 +80,7 @@ PromQL filters reference labels that map to YBA concepts. Pull them from the YBA
 | PromQL label | Where it comes from |
 |---|---|
 | `node_prefix` | `GET /api/v1/customers/{cid}/universes/{uni}` → `universeDetails.nodePrefix`. Looks like `yb-<env>-<universe-name>-<n>` (cloud) or `yb-<id>-<region>-<az>-<...>` (k8s). |
-| `pod_name=~...` (k8s) | `universeDetails.nodeDetailsSet[].cloudInfo.kubernetesPodName` from the same response, joined with `\|`. Do not use `nodeName`: it is the pod name without its Helm release, and with the zone added on a multi-zone provider (`yb-tserver-0_<az>`), so it matches no `pod_name`. |
+| `pod_name=~...` (k8s) | `universeDetails.nodeDetailsSet[].cloudInfo.kubernetesPodName` from the same response, joined with `\|`. Do not use `nodeName`: it is the pod name without its Helm release, and with the zone added on a multi-zone provider (`yb-tserver-0_<az>`), so it matches no `pod_name`. If `kubernetesPodName` is blank, use the first part of `cloudInfo.private_ip`, as YBA does. |
 | `namespace=~...` (k8s) | `universeDetails.nodeDetailsSet[].cloudInfo.kubernetesNamespace` (deduplicated, joined with `\|`). |
 | `service_type` | Component being scraped: `SQLProcessor` (YSQL/YCQL), `TabletServerService` (read/write paths), `ConsensusService`, `RaftServer`, etc. |
 | `server_type` | `yb_cqlserver`, `yb_ysqlserver`, `yb_tserver`, `yb_master`. |
@@ -92,14 +92,19 @@ A tiny Python helper to assemble these from a universe response:
 def universe_promql_labels(universe: dict) -> dict:
     d = universe["universeDetails"]
     nodes = d.get("nodeDetailsSet", [])
+
+    def pods(role: str) -> list[str]:
+        infos = [n.get("cloudInfo") or {} for n in nodes if n.get(role)]
+        names = [i.get("kubernetesPodName") or (i.get("private_ip") or "").split(".")[0]
+                 for i in infos if i.get("kubernetesNamespace")]      # Kubernetes nodes only
+        return [name for name in names if name]
+
     return {
         "node_prefix": d.get("nodePrefix"),
         "namespaces":  sorted({n["cloudInfo"].get("kubernetesNamespace")
                                for n in nodes if n.get("cloudInfo", {}).get("kubernetesNamespace")}),
-        "tserver_pods": [n["cloudInfo"]["kubernetesPodName"] for n in nodes
-                         if n.get("isTserver") and n.get("cloudInfo", {}).get("kubernetesPodName")],
-        "master_pods":  [n["cloudInfo"]["kubernetesPodName"] for n in nodes
-                         if n.get("isMaster") and n.get("cloudInfo", {}).get("kubernetesPodName")],
+        "tserver_pods": pods("isTserver"),
+        "master_pods":  pods("isMaster"),
     }
 ```
 
@@ -192,12 +197,14 @@ For non-Kubernetes universes the `container_*` series do not exist; use `node_cp
 
 ### Disk space used per node
 
+YBA adds a `saved_name` label that holds the metric name, so subtracting one series from another needs `ignoring(saved_name)`. Without it the query returns nothing.
+
 ```promql
 sum(node_filesystem_size_bytes{
     node_prefix="yb-dev-universe-914787231",
     mountpoint=~"/mnt/d.*"
 }
- - node_filesystem_free_bytes{
+ - ignoring(saved_name) node_filesystem_free_bytes{
     node_prefix="yb-dev-universe-914787231",
     mountpoint=~"/mnt/d.*"
 }) by (exported_instance)
